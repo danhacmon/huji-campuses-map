@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>קמפוסי האוניברסיטה העברית — מיפוי שטח</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: rgba(255,255,255,0.12);
+      --accent: #38bdf8;
+      --building: #2563eb;
+      --shelter: #dc2626;
+      --charger: #16a34a;
+      --infra: #d97706;
+      --poi: #9333ea;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Heebo", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .topbar {
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 1000;
+    }
+
+    .brand { display: flex; flex-direction: column; min-width: 0; }
+    .brand-title { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .topbar-actions { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+
+    .campus-select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: inherit;
+    }
+
+    .icon-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .icon-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+
+    .filter-strip {
+      background: rgba(15, 23, 42, 0.9);
+      border-bottom: 1px solid var(--border);
+      padding: 6px 10px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      z-index: 999;
+    }
+    .filter-strip::-webkit-scrollbar { display: none; }
+
+    .chip {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .chip.active { background: var(--text); color: var(--bg); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+    .map-wrap { position: relative; flex: 1; min-height: 0; }
+    #map { width: 100%; height: 100%; z-index: 1; }
+
+    .pick-banner {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #f59e0b;
+      color: #111827;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      z-index: 900;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+    .pick-banner.show { display: inline-flex; }
+    .pick-banner button {
+      background: #111827;
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .fab-stack {
+      position: absolute;
+      bottom: 16px;
+      left: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 850;
+    }
+
+    .fab {
+      border: none;
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #fff;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .fab-gps { background: #0284c7; }
+    .fab-map { background: #475569; }
+    .fab-locate {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+      padding: 10px 12px;
+    }
+
+    .nav-hud {
+      position: absolute;
+      bottom: 16px;
+      right: 14px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--accent);
+      border-radius: 14px;
+      padding: 10px 12px;
+      max-width: 230px;
+      z-index: 850;
+      display: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    }
+    .nav-hud.show { display: block; }
+    .nav-hud-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+    .nav-hud-meta { font-size: 12px; color: var(--text); margin-bottom: 8px; }
+    .nav-hud-btns { display: flex; gap: 6px; }
+
+    .drawer {
+      position: fixed;
+      inset: 52px 0 0 0;
+      background: var(--bg);
+      z-index: 1200;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .drawer.open { display: flex; }
+
+    .drawer-head {
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: var(--panel);
+    }
+    .drawer-head input {
+      flex: 1;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 14px;
+    }
+
+    .poi-list { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+    .poi-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .poi-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .poi-name { font-size: 15px; font-weight: 700; }
+    .poi-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+    .poi-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; }
+    .poi-photo { width: 100%; max-height: 160px; object-fit: cover; border-radius: 10px; }
+    .poi-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .btn-sm {
+      background: var(--panel-2);
+      color: var(--text);
+      border: none;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-sm.primary { background: #0284c7; color: #fff; }
+    .btn-sm.danger { background: #991b1b; color: #fff; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      z-index: 1500;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--panel);
+      border-top-left-radius: 20px;
+      border-top-right-radius: 20px;
+      width: 100%;
+      max-width: 600px;
+      max-height: 90dvh;
+      overflow-y: auto;
+      padding: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .modal h3 { margin: 0 0 12px 0; font-size: 17px; }
+
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    .coords-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+    .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+    .btn { border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .btn-cancel { background: var(--panel-2); color: var(--text); }
+    .btn-save { background: #16a34a; color: #fff; }
+
+    .tools-box {
+      position: fixed;
+      top: 52px;
+      left: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      width: 260px;
+      z-index: 1300;
+      display: none;
+      box-shadow: 0 14px 30px rgba(0,0,0,0.5);
+    }
+    .tools-box.open { display: block; }
+    .tools-box h4 { margin: 0 0 8px 0; font-size: 13px; color: var(--muted); }
+    .tools-box .btn-sm { width: 100%; text-align: right; padding: 8px 10px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-title">קמפוסי האוניברסיטה העברית</div>
+      <div class="brand-sub" id="statsLine">טוען נקודות...</div>
+    </div>
+    <div class="topbar-actions">
+      <select class="campus-select" id="campusSelect" title="מעבר מהיר לקמפוס">
+        <option value="safra">ספרא (גבעת רם)</option>
+        <option value="einkarem">עין כרם</option>
+        <option value="scopus">הר הצופים</option>
+        <option value="rehovot">רחובות</option>
+      </select>
+      <button class="icon-btn" id="layerBtn" title="החלף מפה / לוויין">🛰️</button>
+      <button class="icon-btn" id="listBtn" title="רשימת נקודות">📋</button>
+      <button class="icon-btn" id="toolsBtn" title="ייצוא והגדרות">⋮</button>
+    </div>
+  </div>
+
+  <div class="filter-strip" id="filterStrip"></div>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+
+    <div class="pick-banner" id="pickBanner">
+      <span>לחץ על המפה לקביעת נקודה</span>
+      <button id="cancelPickBtn">ביטול</button>
+    </div>
+
+    <div class="nav-hud" id="navHud">
+      <div class="nav-hud-title" id="navTitle">ניווט לנקודה</div>
+      <div class="nav-hud-meta" id="navMeta">מחשב מרחק...</div>
+      <div class="nav-hud-btns">
+        <button class="btn-sm primary" id="gmapsBtn">Google Maps</button>
+        <button class="btn-sm danger" id="stopNavBtn">סיום</button>
+      </div>
+    </div>
+
+    <div class="fab-stack">
+      <button class="fab fab-locate" id="locateBtn" title="התמקד במיקום שלי">🎯 המיקום שלי</button>
+      <button class="fab fab-map" id="pickMapBtn">📍 דקירה במפה</button>
+      <button class="fab fab-gps" id="pickGpsBtn">📡 דקור נקודה במיקום שלי</button>
+    </div>
+  </div>
+
+  <div class="drawer" id="listDrawer">
+    <div class="drawer-head">
+      <input type="search" id="searchInput" placeholder="חיפוש לפי שם, קוד מבנה, הערות..." />
+      <button class="btn-sm" id="closeDrawerBtn">סגור</button>
+    </div>
+    <div class="poi-list" id="poiList"></div>
+  </div>
+
+  <div class="tools-box" id="toolsBox">
+    <h4>שכבה וייצוא נתונים</h4>
+    <button class="btn-sm" id="toggleSatelliteMenu">🛰️ החלף בין מפה ללוויין</button>
+    <button class="btn-sm" id="exportCsvBtn">📊 ייצוא לאקסל (CSV)</button>
+    <button class="btn-sm" id="exportJsonBtn">💾 גיבוי מלא (JSON)</button>
+    <button class="btn-sm" id="importJsonBtn">📂 שחזור מגיבוי JSON</button>
+    <input type="file" id="importFileInput" accept=".json,application/json" style="display:none" />
+    <hr style="border:0;border-top:1px solid var(--border);margin:8px 0" />
+    <button class="btn-sm danger" id="clearDemoBtn">🗑️ נקה כל הנקודות</button>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <h3 id="modalTitle">הוספת נקודה בקמפוס</h3>
+      <form id="poiForm">
+        <input type="hidden" id="poiId" />
+        <div class="field">
+          <label>שם הנקודה / מבנה *</label>
+          <input type="text" id="poiName" required placeholder="למשל: בניין מדעים א' / מקלט צפוני / עמדת טעינה 3" />
+        </div>
+        <div class="field">
+          <label>קטגוריה *</label>
+          <select id="poiCategory">
+            <option value="building">🏢 בניין / אולם</option>
+            <option value="shelter">🛡️ מקלט / מרחב מוגן</option>
+            <option value="charger">⚡ עמדת טעינה</option>
+            <option value="infra">🔧 תשתיות (מים / חשמל / שער)</option>
+            <option value="poi">⭐ נקודת עניין / חניה</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>קוד / מספר מבנה או מיקום פנימי</label>
+          <input type="text" id="poiCode" placeholder="למשל: B-12, קומה 1-, חניה מזרחית" />
+        </div>
+        <div class="field">
+          <label>סטטוס תפעולי</label>
+          <select id="poiStatus">
+            <option value="תקין / פעיל">תקין / פעיל</option>
+            <option value="בתחזוקה">בתחזוקה</option>
+            <option value="נעול / מוגבל">נעול / מוגבל</option>
+            <option value="דורש בדיקה">דורש בדיקה</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>קואורדינטות GPS (קו רוחב / קו אורך)</label>
+          <div class="coords-row">
+            <div><input type="number" step="any" id="poiLat" required placeholder="Lat" /></div>
+            <div><input type="number" step="any" id="poiLng" required placeholder="Lng" /></div>
+            <button type="button" class="btn-sm primary" id="refreshGpsBtn" style="height:40px">GPS</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>הערות שטח</label>
+          <textarea id="poiNotes" rows="2" placeholder="גישה לרכב, מספר שקעים, קיבולת, קוד גישה..."></textarea>
+        </div>
+        <div class="field">
+          <label>תמונה מהשטח (מצלמה / גלריה)</label>
+          <input type="file" id="poiPhoto" accept="image/*" capture="environment" />
+          <img id="photoPreview" class="poi-photo" style="display:none;margin-top:8px" alt="תצוגה מקדימה" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-cancel" id="cancelModalBtn">ביטול</button>
+          <button type="submit" class="btn btn-save">שמור נקודה</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const CAMPUSES = {
+      safra:    { name: 'ספרא (גבעת רם)', lat: 31.7775, lng: 35.1995, zoom: 16 },
+      einkarem: { name: 'עין כרם',        lat: 31.7652, lng: 35.1492, zoom: 16 },
+      scopus:   { name: 'הר הצופים',      lat: 31.7927, lng: 35.2435, zoom: 16 },
+      rehovot:  { name: 'רחובות',         lat: 31.9048, lng: 34.8012, zoom: 16 }
+    };
+
+    const CATEGORIES = {
+      all:      { label: 'הכל', color: '#38bdf8' },
+      building: { label: 'בניינים', color: '#2563eb' },
+      shelter:  { label: 'מקלטים', color: '#dc2626' },
+      charger:  { label: 'עמדות טעינה', color: '#16a34a' },
+      infra:    { label: 'תשתיות', color: '#d97706' },
+      poi:      { label: 'נקודות עניין', color: '#9333ea' }
+    };
+
+    const DEMO_POINTS = [
+      { id: 'd1', name: 'שער ראשי — כניסת קמפוס', category: 'infra', code: 'GATE-01', status: 'תקין / פעיל', lat: 31.7767, lng: 35.1976, notes: 'עמדת שומר + מחסום אוטומטי', photo: '' },
+      { id: 'd2', name: 'בניין מנהלה והנדסה', category: 'building', code: 'BLD-10', status: 'תקין / פעיל', lat: 31.7779, lng: 35.1991, notes: 'כניסה ראשית מערבית + מעלית', photo: '' },
+      { id: 'd3', name: 'מקלט ציבורי מרכזי', category: 'shelter', code: 'SHL-02', status: 'תקין / פעיל', lat: 31.7772, lng: 35.2004, notes: 'ירידה במדרגות ליד הדשא המרכזי', photo: '' },
+      { id: 'd4', name: 'חניון טעינה AC/DC', category: 'charger', code: 'EV-04', status: 'תקין / פעיל', lat: 31.7761, lng: 35.1995, notes: '4 עמדות פעילות ליד השער', photo: '' },
+      { id: 'd5', name: 'אודיטוריום ומרכז כנסים', category: 'poi', code: 'AUD-01', status: 'תקין / פעיל', lat: 31.7786, lng: 35.2012, notes: 'נקודת התכנסות ראשית', photo: '' }
+    ];
+
+    const STORAGE_KEY = 'huji_campuses_mapper_v1';
+    let points = loadPoints();
+    let activeCategory = 'all';
+    let isPickMode = false;
+    let isSatellite = false;
+    let userPos = null;
+    let navTarget = null;
+    let navLine = null;
+    let userMarker = null;
+    let currentPhotoData = '';
+
+    const map = L.map('map', { zoomControl: false }).setView([CAMPUSES.safra.lat, CAMPUSES.safra.lng], CAMPUSES.safra.zoom);
+    const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 20, attribution: '&copy; OpenStreetMap'
+    });
+    const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 20, attribution: '&copy; Esri'
+    });
+    streetLayer.addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+
+    document.getElementById('campusSelect').addEventListener('change', (e) => {
+      const c = CAMPUSES[e.target.value];
+      if (c) map.setView([c.lat, c.lng], c.zoom);
+    });
+
+    function loadPoints() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [...DEMO_POINTS];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [...DEMO_POINTS];
+      } catch {
+        return [...DEMO_POINTS];
+      }
+    }
+
+    function savePoints() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(points));
+      renderAll();
+    }
+
+    function toggleSatellite() {
+      isSatellite = !isSatellite;
+      if (isSatellite) {
+        map.removeLayer(streetLayer);
+        satLayer.addTo(map);
+        document.getElementById('layerBtn').textContent = '🗺️';
+        document.getElementById('layerBtn').classList.add('active');
+      } else {
+        map.removeLayer(satLayer);
+        streetLayer.addTo(map);
+        document.getElementById('layerBtn').textContent = '🛰️';
+        document.getElementById('layerBtn').classList.remove('active');
+      }
+    }
+
+    document.getElementById('layerBtn').addEventListener('click', toggleSatellite);
+    document.getElementById('toggleSatelliteMenu').addEventListener('click', () => {
+      toggleSatellite();
+      document.getElementById('toolsBox').classList.remove('open');
+    });
+
+    function renderFilters() {
+      const strip = document.getElementById('filterStrip');
+      strip.innerHTML = '';
+      Object.entries(CATEGORIES).forEach(([key, cfg]) => {
+        const count = key === 'all' ? points.length : points.filter(p => p.category === key).length;
+        const btn = document.createElement('button');
+        btn.className = 'chip' + (activeCategory === key ? ' active' : '');
+        btn.innerHTML = `<span class="dot" style="background:${cfg.color}"></span>${cfg.label} (${count})`;
+        btn.onclick = () => {
+          activeCategory = key;
+          renderAll();
+        };
+        strip.appendChild(btn);
+      });
+    }
+
+    function getFilteredPoints() {
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      return points.filter(p => {
+        const catOk = activeCategory === 'all' || p.category === activeCategory;
+        const textOk = !q ||
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.code || '').toLowerCase().includes(q) ||
+          (p.notes || '').toLowerCase().includes(q) ||
+          (p.status || '').toLowerCase().includes(q);
+        return catOk && textOk;
+      }).map(p => {
+        const dist = userPos ? map.distance([userPos.lat, userPos.lng], [p.lat, p.lng]) : null;
+        return { ...p, dist };
+      }).sort((a, b) => {
+        if (a.dist !== null && b.dist !== null) return a.dist - b.dist;
+        return (a.name || '').localeCompare(b.name || '', 'he');
+      });
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      const list = getFilteredPoints();
+      list.forEach(p => {
+        const color = (CATEGORIES[p.category] && CATEGORIES[p.category].color) || '#38bdf8';
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:24px;height:24px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,0.5)"></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        });
+
+        const marker = L.marker([p.lat, p.lng], { icon }).addTo(markersLayer);
+        const distTxt = p.dist !== null ? `<br/>מרחק ממך: <b>${Math.round(p.dist)} מ׳</b>` : '';
+        marker.bindPopup(`
+          <div style="direction:rtl;text-align:right;min-width:170px;font-family:sans-serif">
+            <div style="font-weight:700;font-size:14px">${escapeHtml(p.name)}</div>
+            <div style="font-size:12px;color:#475569;margin-top:2px">${CATEGORIES[p.category]?.label || ''} ${p.code ? '• ' + escapeHtml(p.code) : ''}</div>
+            <div style="font-size:12px;margin-top:4px">סטטוס: <b>${escapeHtml(p.status || '')}</b>${distTxt}</div>
+            ${p.notes ? `<div style="font-size:12px;margin-top:4px">${escapeHtml(p.notes)}</div>` : ''}
+            <div style="margin-top:8px;display:flex;gap:6px">
+              <button onclick="startNav('${p.id}')" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer">נווט</button>
+              <button onclick="openEditModal('${p.id}')" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer">ערוך</button>
+            </div>
+          </div>
+        `);
+      });
+    }
+
+    function renderList() {
+      const container = document.getElementById('poiList');
+      const list = getFilteredPoints();
+      if (!list.length) {
+        container.innerHTML = '<div style="text-align:center;color:var(--muted);padding:30px">לא נמצאו נקודות תואמות</div>';
+        return;
+      }
+      container.innerHTML = list.map(p => {
+        const cat = CATEGORIES[p.category] || { label: 'נקודה', color: '#38bdf8' };
+        const distBadge = p.dist !== null ? `<span>📏 ${Math.round(p.dist)} מ׳</span>` : '';
+        return `
+          <div class="poi-card">
+            <div class="poi-card-top">
+              <div class="poi-name">${escapeHtml(p.name)}</div>
+              <span class="poi-badge" style="background:${cat.color}">${cat.label}</span>
+            </div>
+            <div class="poi-meta">
+              ${p.code ? `<span>🏷️ ${escapeHtml(p.code)}</span>` : ''}
+              <span>📌 ${escapeHtml(p.status || '')}</span>
+              ${distBadge}
+            </div>
+            ${p.notes ? `<div style="font-size:13px;color:#cbd5e1">${escapeHtml(p.notes)}</div>` : ''}
+            ${p.photo ? `<img src="${p.photo}" class="poi-photo" alt="תמונת נקודה" />` : ''}
+            <div class="poi-actions">
+              <button class="btn-sm primary" onclick="focusPoint('${p.id}')">הצג במפה</button>
+              <button class="btn-sm primary" onclick="startNav('${p.id}')">נווט</button>
+              <button class="btn-sm" onclick="openEditModal('${p.id}')">ערוך</button>
+              <button class="btn-sm danger" onclick="deletePoint('${p.id}')">מחק</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStats() {
+      document.getElementById('statsLine').textContent = `${points.length} נקודות ממופות • שמירה במכשיר`;
+    }
+
+    function renderAll() {
+      renderFilters();
+      renderMarkers();
+      renderList();
+      renderStats();
+      updateNavHud();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function getCurrentGps() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('GPS אינו נתמך בדפדפן זה'));
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy }),
+          err => reject(err),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      });
+    }
+
+    function updateUserLocationOnMap(pos) {
+      userPos = pos;
+      if (!userMarker) {
+        userMarker = L.circleMarker([pos.lat, pos.lng], {
+          radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1
+        }).addTo(map).bindTooltip('המיקום שלי');
+      } else {
+        userMarker.setLatLng([pos.lat, pos.lng]);
+      }
+      renderList();
+      updateNavHud();
+    }
+
+    document.getElementById('locateBtn').addEventListener('click', async () => {
+      try {
+        const pos = await getCurrentGps();
+        updateUserLocationOnMap(pos);
+        map.setView([pos.lat, pos.lng], 18);
+      } catch {
+        alert('לא הצלחנו לקבל מיקום GPS. ודא שהרשאת המיקום מאופשרת בדפדפן.');
+      }
+    });
+
+    document.getElementById('pickGpsBtn').addEventListener('click', async () => {
+      try {
+        const pos = await getCurrentGps();
+        updateUserLocationOnMap(pos);
+        map.setView([pos.lat, pos.lng], 18);
+        openNewModal(pos.lat, pos.lng);
+      } catch {
+        const c = map.getCenter();
+        alert('מיקום GPS לא זמין כרגע — נפתח טופס לפי מרכז המפה הנוכחי.');
+        openNewModal(c.lat, c.lng);
+      }
+    });
+
+    document.getElementById('pickMapBtn').addEventListener('click', () => {
+      isPickMode = true;
+      document.getElementById('pickBanner').classList.add('show');
+    });
+
+    document.getElementById('cancelPickBtn').addEventListener('click', () => {
+      isPickMode = false;
+      document.getElementById('pickBanner').classList.remove('show');
+    });
+
+    map.on('click', (e) => {
+      if (!isPickMode) return;
+      isPickMode = false;
+      document.getElementById('pickBanner').classList.remove('show');
+      openNewModal(e.latlng.lat, e.latlng.lng);
+    });
+
+    function openNewModal(lat, lng) {
+      document.getElementById('modalTitle').textContent = 'הוספת נקודה חדשה בקמפוס';
+      document.getElementById('poiId').value = '';
+      document.getElementById('poiName').value = '';
+      document.getElementById('poiCategory').value = activeCategory !== 'all' ? activeCategory : 'building';
+      document.getElementById('poiCode').value = '';
+      document.getElementById('poiStatus').value = 'תקין / פעיל';
+      document.getElementById('poiLat').value = Number(lat).toFixed(6);
+      document.getElementById('poiLng').value = Number(lng).toFixed(6);
+      document.getElementById('poiNotes').value = '';
+      document.getElementById('poiPhoto').value = '';
+      currentPhotoData = '';
+      const prev = document.getElementById('photoPreview');
+      prev.style.display = 'none';
+      prev.src = '';
+      document.getElementById('modalBackdrop').classList.add('open');
+    }
+
+    window.openEditModal = function(id) {
+      const p = points.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('modalTitle').textContent = 'עריכת נקודה';
+      document.getElementById('poiId').value = p.id;
+      document.getElementById('poiName').value = p.name || '';
+      document.getElementById('poiCategory').value = p.category || 'building';
+      document.getElementById('poiCode').value = p.code || '';
+      document.getElementById('poiStatus').value = p.status || 'תקין / פעיל';
+      document.getElementById('poiLat').value = Number(p.lat).toFixed(6);
+      document.getElementById('poiLng').value = Number(p.lng).toFixed(6);
+      document.getElementById('poiNotes').value = p.notes || '';
+      document.getElementById('poiPhoto').value = '';
+      currentPhotoData = p.photo || '';
+      const prev = document.getElementById('photoPreview');
+      if (currentPhotoData) {
+        prev.src = currentPhotoData;
+        prev.style.display = 'block';
+      } else {
+        prev.style.display = 'none';
+      }
+      document.getElementById('modalBackdrop').classList.add('open');
+    };
+
+    document.getElementById('refreshGpsBtn').addEventListener('click', async () => {
+      try {
+        const pos = await getCurrentGps();
+        document.getElementById('poiLat').value = pos.lat.toFixed(6);
+        document.getElementById('poiLng').value = pos.lng.toFixed(6);
+        updateUserLocationOnMap(pos);
+      } catch {
+        alert('לא ניתן לקרוא GPS כעת');
+      }
+    });
+
+    document.getElementById('poiPhoto').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const maxW = 900;
+          const scale = Math.min(1, maxW / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          currentPhotoData = canvas.toDataURL('image/jpeg', 0.72);
+          const prev = document.getElementById('photoPreview');
+          prev.src = currentPhotoData;
+          prev.style.display = 'block';
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('cancelModalBtn').addEventListener('click', () => {
+      document.getElementById('modalBackdrop').classList.remove('open');
+    });
+
+    document.getElementById('poiForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const id = document.getElementById('poiId').value || ('p_' + Date.now());
+      const item = {
+        id,
+        name: document.getElementById('poiName').value.trim(),
+        category: document.getElementById('poiCategory').value,
+        code: document.getElementById('poiCode').value.trim(),
+        status: document.getElementById('poiStatus').value,
+        lat: parseFloat(document.getElementById('poiLat').value),
+        lng: parseFloat(document.getElementById('poiLng').value),
+        notes: document.getElementById('poiNotes').value.trim(),
+        photo: currentPhotoData
+      };
+      const idx = points.findIndex(x => x.id === id);
+      if (idx >= 0) points[idx] = item;
+      else points.unshift(item);
+      savePoints();
+      document.getElementById('modalBackdrop').classList.remove('open');
+    });
+
+    window.deletePoint = function(id) {
+      if (!confirm('למחוק נקודה זו?')) return;
+      points = points.filter(x => x.id !== id);
+      if (navTarget && navTarget.id === id) stopNav();
+      savePoints();
+    };
+
+    window.focusPoint = function(id) {
+      const p = points.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('listDrawer').classList.remove('open');
+      map.setView([p.lat, p.lng], 18);
+    };
+
+    window.startNav = function(id) {
+      const p = points.find(x => x.id === id);
+      if (!p) return;
+      navTarget = p;
+      document.getElementById('listDrawer').classList.remove('open');
+      map.closePopup();
+      if (!userPos && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          updateUserLocationOnMap({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        });
+      }
+      updateNavHud();
+    };
+
+    function stopNav() {
+      navTarget = null;
+      if (navLine) {
+        map.removeLayer(navLine);
+        navLine = null;
+      }
+      document.getElementById('navHud').classList.remove('show');
+    }
+
+    function updateNavHud() {
+      const hud = document.getElementById('navHud');
+      if (!navTarget) {
+        hud.classList.remove('show');
+        return;
+      }
+      hud.classList.add('show');
+      document.getElementById('navTitle').textContent = `ניווט: ${navTarget.name}`;
+      if (userPos) {
+        const d = Math.round(map.distance([userPos.lat, userPos.lng], [navTarget.lat, navTarget.lng]));
+        const mins = Math.max(1, Math.round(d / 80));
+        document.getElementById('navMeta').textContent = `מרחק: ${d} מ׳ (~${mins} דק׳ הליכה)`;
+        if (navLine) map.removeLayer(navLine);
+        navLine = L.polyline([[userPos.lat, userPos.lng], [navTarget.lat, navTarget.lng]], {
+          color: '#38bdf8', weight: 4, dashArray: '8, 8'
+        }).addTo(map);
+      } else {
+        document.getElementById('navMeta').textContent = `קואורדינטות: ${navTarget.lat.toFixed(5)}, ${navTarget.lng.toFixed(5)}`;
+      }
+    }
+
+    document.getElementById('stopNavBtn').addEventListener('click', stopNav);
+    document.getElementById('gmapsBtn').addEventListener('click', () => {
+      if (!navTarget) return;
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${navTarget.lat},${navTarget.lng}`, '_blank');
+    });
+
+    document.getElementById('listBtn').addEventListener('click', () => {
+      document.getElementById('toolsBox').classList.remove('open');
+      document.getElementById('listDrawer').classList.toggle('open');
+      renderList();
+    });
+    document.getElementById('closeDrawerBtn').addEventListener('click', () => {
+      document.getElementById('listDrawer').classList.remove('open');
+    });
+    document.getElementById('searchInput').addEventListener('input', renderList);
+
+    document.getElementById('toolsBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById('toolsBox').classList.toggle('open');
+    });
+    document.addEventListener('click', () => {
+      document.getElementById('toolsBox').classList.remove('open');
+    });
+    document.getElementById('toolsBox').addEventListener('click', e => e.stopPropagation());
+
+    document.getElementById('exportCsvBtn').addEventListener('click', () => {
+      const headers = ['שם', 'קטגוריה', 'קוד', 'סטטוס', 'קו רוחב (Lat)', 'קו אורך (Lng)', 'הערות'];
+      const rows = points.map(p => [
+        p.name,
+        CATEGORIES[p.category]?.label || p.category,
+        p.code || '',
+        p.status || '',
+        p.lat,
+        p.lng,
+        (p.notes || '').replace(/\r?\n/g, ' ')
+      ]);
+      const csv = '\uFEFF' + [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+      downloadFile('huji-campuses-map.csv', csv, 'text/csv;charset=utf-8;');
+    });
+
+    document.getElementById('exportJsonBtn').addEventListener('click', () => {
+      downloadFile('huji-campuses-backup.json', JSON.stringify(points, null, 2), 'application/json');
+    });
+
+    document.getElementById('importJsonBtn').addEventListener('click', () => {
+      document.getElementById('importFileInput').click();
+    });
+    document.getElementById('importFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (!Array.isArray(data)) throw new Error();
+          points = data;
+          savePoints();
+          alert('הגיבוי שוחזר בהצלחה');
+        } catch {
+          alert('קובץ JSON לא תקין');
+        }
+      };
+      reader.readAsDataURL ? reader.readAsText(file) : null;
+    });
+
+    document.getElementById('clearDemoBtn').addEventListener('click', () => {
+      if (!confirm('למחוק את כל הנקודות ולהתחיל רשימה ריקה?')) return;
+      points = [];
+      stopNav();
+      savePoints();
+    });
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
